@@ -339,59 +339,65 @@ def get_bases(ref_genome, chrom, start, end):
 
 
 def get_ref_base(events, ref_genome, symbolic_sv_size):
-    chrom_set = set(ref_genome.references)
+    """Set REF and ALT, and change posA and posB from break points to VCF coordinates.
+
+    Before this step an event covers reference bases posA to posB, 0-based and end exclusive, and an insertion goes in
+    before base posA. VCF needs the base before the event in POS, REF and ALT (the anchor), and END is the last base of
+    the event. Afterwards posA is the anchor and posB the last base, both 0-based. An event at the first base of a
+    chromosome has no base before it, so the base after is used instead, as in the VCF specification.
+    Translocations have two separate break points and keep their positions."""
+    chrom_lengths = dict(zip(ref_genome.references, ref_genome.lengths))
     for e in events:
-        if e.posA == 0:
-            e.posA = 1
-        if e.chrA not in chrom_set or (e.chrB != e.chrA and e.chrB not in chrom_set):
+        if e.chrA not in chrom_lengths or e.chrB not in chrom_lengths:
             logging.warning(f"Chrom missing from reference {e.chrA}, {e.chrB}")
             continue
-        fetch_size = abs(e.posB - e.posA)
-        symbolic_repr = fetch_size >= symbolic_sv_size
-        # Fetch the cheap anchor base first; only request the full interval when the anchor is valid.
-        anchor = get_bases(ref_genome, e.chrA, e.posA, e.posA + 1)
-        if e.svtype == 'DEL':
-            # Fetch deleted seq
-            if not symbolic_repr and anchor and anchor != 'N':
-                bases = get_bases(ref_genome, e.chrA, e.posA, e.posB)
-                if bases and bases != 'N':
-                    e.ref_seq = bases
-                    e.variant_seq = bases[0]
-                else:  # Use symbolic
-                    e.ref_seq = anchor
-                    e.variant_seq = '<DEL>'
+        symbolic = f"<{e.svtype}>"
+        if e.svtype not in ("DEL", "DUP", "INS", "INV", "SKIP"):
+            e.ref_seq = get_bases(ref_genome, e.chrA, max(0, e.posA), max(0, e.posA) + 1)
+            e.variant_seq = symbolic
+            continue
+
+        chrom_len = chrom_lengths[e.chrA]
+        start = min(max(0, e.posA), chrom_len)
+        end = min(max(start, e.posB), chrom_len)
+        if e.svtype in ("DEL", "DUP") and e.svlen > 0 and end - start != e.svlen and \
+                (e.svlen_precise or abs(end - start - e.svlen) <= 50):
+            # The size is known but the break points disagree with it, so trust the better one
+            if e.cipos95A <= e.cipos95B and start + e.svlen <= chrom_len:
+                end = start + e.svlen
+            elif end - e.svlen >= 0:
+                start = end - e.svlen
+
+        at_start = start == 0
+        anchor_pos = 0 if at_start else start - 1
+        anchor = get_bases(ref_genome, e.chrA, anchor_pos, anchor_pos + 1)
+        ref_seq, variant_seq = anchor, symbolic
+        seq = None
+        if end - start < symbolic_sv_size:
+            if e.svtype == "INS":
+                seq = e.variant_seq
+            elif e.svtype in ("DEL", "DUP") and end > start and anchor != "N":
+                seq = get_bases(ref_genome, e.chrA, start, end)
+                if len(seq) != end - start:
+                    seq = None
+        if isinstance(seq, str) and seq and seq[0] not in "<.":
+            seq = seq.upper()
+            if e.svtype == "DEL":
+                if at_start:
+                    anchor = get_bases(ref_genome, e.chrA, end, end + 1) if end < chrom_len else ""
+                if anchor:
+                    ref_seq = seq + anchor if at_start else anchor + seq
+                    variant_seq = anchor
             else:
-                e.ref_seq = anchor
-                e.variant_seq = '<DEL>'
+                variant_seq = seq + anchor if at_start else anchor + seq
 
-        elif e.svtype == 'DUP':
-            if not symbolic_repr and anchor and anchor != 'N':
-                bases = get_bases(ref_genome, e.chrA, e.posA, e.posB)
-                if bases and bases != 'N':
-                    e.ref_seq = bases[0]
-                    e.variant_seq = bases
-                else:
-                    e.ref_seq = anchor
-                    e.variant_seq = '<DUP>'
-            else:
-                e.ref_seq = anchor
-                e.variant_seq = '<DUP>'
-
-        elif e.svtype == 'INS':
-            e.ref_seq = anchor
-            # the variant_seq is set elsewhere, so only set symbolic here
-            if symbolic_repr:
-                e.variant_seq = '<INS>'
-
-        elif e.svtype in ('TRA', 'INV', 'BND', 'SKIP'):
-            e.ref_seq = anchor
-            e.variant_seq = f'<{e.svtype}>'
-
-        # Sanity check
-        if e.ref_seq == e.variant_seq:
-            logging.warning(f"ALT and REF seqs are the same at {e.chrA}:{e.posA}, {e.chrB}:{e.posB}. Setting ALT to symbolic {e.svtype}.")
-            e.variant_seq = f"<{e.svtype}>"
-
+        e.ref_seq = ref_seq
+        e.variant_seq = variant_seq
+        e.posA = anchor_pos
+        if e.svtype == "INS" and variant_seq != symbolic:
+            e.posB = anchor_pos
+        else:
+            e.posB = max(anchor_pos, end - 1)
     return events
 
 

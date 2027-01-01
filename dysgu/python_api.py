@@ -510,7 +510,7 @@ class DysguSV:
         df["sample"] = [self.sample_name] * len(df)
 
         # fix variant seq column
-        df["variant_seq"] = [i.upper() if svt == "INS" and i is not None and len(i) > 0 else f"<{svt}>" for i, svt in zip(df["variant_seq"], df["svtype"])]
+        df["variant_seq"] = [i.upper() if isinstance(i, str) and len(i) > 0 else f"<{svt}>" for i, svt in zip(df["variant_seq"], df["svtype"])]
         return self._mung_df(df)
 
     def to_vcf(self, dataframe, output_file):

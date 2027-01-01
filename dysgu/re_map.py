@@ -265,7 +265,7 @@ def process_contig(e, cont, break_position, clip_res, gstart, ref_seq_big, idx):
     aln_q_begin = a.query_begin
     aln_t_begin = a.target_begin
     target_end_optimal = a.target_end_optimal
-    aln_t_end_unmapped = len(clip_seq) - target_end_optimal
+    aln_t_end_unmapped = len(clip_seq) - target_end_optimal - 1  # target_end_optimal and q_end are inclusive
     q_begin = ref_start2 + aln_q_begin
     q_end = ref_start2 + aln_q_end
     edit_dist = filter_bad_alignment(a, e, idx, q_begin, q_end, break_position)
@@ -291,8 +291,8 @@ def process_contig(e, cont, break_position, clip_res, gstart, ref_seq_big, idx):
                 break_point2 = pos
 
                 overlap = 0
-                if q_end > pos:
-                    overlap = q_end - pos  # duplicated sequence
+                if q_end >= pos:
+                    overlap = q_end - pos + 1  # duplicated sequence
 
                 svlen = overlap + aln_t_end_unmapped
 
@@ -305,8 +305,8 @@ def process_contig(e, cont, break_position, clip_res, gstart, ref_seq_big, idx):
                 e.ref_seq = ref_seq_big[max(0, break_position - gstart - 1)]
 
             else:
-                ref_gap = pos - q_end
-                target_gap = len(clip_seq) - target_end_optimal
+                ref_gap = pos - q_end - 1
+                target_gap = aln_t_end_unmapped
 
                 if target_gap > ref_gap:
                     # assume we have mapped the other part of the reference seq, i.e. insertion was unmapped
@@ -314,12 +314,12 @@ def process_contig(e, cont, break_position, clip_res, gstart, ref_seq_big, idx):
                     break_point = pos
                     break_point2 = pos
                     svlen = target_gap - ref_gap
-                    var_seq = clip_seq[target_end_optimal: target_end_optimal + svlen]
+                    var_seq = clip_seq[target_end_optimal + 1: target_end_optimal + 1 + svlen]
 
                 else:
                     kind = "DEL"
                     break_point = pos
-                    break_point2 = q_end
+                    break_point2 = q_end + 1
                     svlen = ref_gap
 
             # discard alignments with large unmapped overhang (rarely happens)

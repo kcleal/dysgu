@@ -672,6 +672,16 @@ def srt_func(item1, item2):
     return 0  # If everything is equal
 
 
+cdef void take_allele(w0, item):
+    # An allele is a position, a size and the sequences, so these must all come from the same event
+    w0.svlen = item.svlen
+    if w0.svtype in ("DEL", "DUP", "INS") and w0.chrA == item.chrA:
+        w0.posA = item.posA
+        w0.posB = item.posB
+        w0.ref_seq = item.ref_seq
+        w0.variant_seq = item.variant_seq
+
+
 def merge_events(potential, max_dist, tree, paired_end=False, try_rev=False, pick_best=False, add_partners=False,
                  rel_diffs=False, diffs=15, same_sample=True, debug=False, min_size=0, aggressive_ins_merge=False,
                  skip_imprecise=False, max_comparisons=100, procs=1):
@@ -792,15 +802,12 @@ def merge_events(potential, max_dist, tree, paired_end=False, try_rev=False, pic
                     w0.maxASsupp = item.maxASsupp
                 if item.svtype == "DEL" and matching_svtypes:
                     if not spanned:
-                        if item.spanning:
-                            w0.svlen = item.svlen
-                        elif w0.remap_score == 0 and w0.svlen < min_size and w0.svlen < item.svlen:
-                            w0.svlen = item.svlen
+                        if item.spanning or (w0.remap_score == 0 and w0.svlen < min_size and w0.svlen < item.svlen):
+                            take_allele(w0, item)
                 elif item.svtype == "INS" and svt in {"INS","DUP","TRA","INV"}:
                     if not spanned:
                         if item.spanning:
-                            w0.svlen = item.svlen
-                            w0.variant_seq = item.variant_seq
+                            take_allele(w0, item)
                         elif w0.remap_score == 0 and w0.svlen < min_size and w0.svlen < item.svlen:
                             w0.svlen = item.svlen
                             w0.svtype = item.svtype
@@ -809,8 +816,7 @@ def merge_events(potential, max_dist, tree, paired_end=False, try_rev=False, pic
                                 w0.variant_seq = None
                         if best_var_seq is None and isinstance(item.variant_seq, str) and \
                                 abs(int(item.svlen) - int(w0.svlen)) < 20:
-                            w0.variant_seq = item.variant_seq
-                            w0.svlen = item.svlen
+                            take_allele(w0, item)
                             best_var_seq = item.variant_seq
                         if w0.posA == w0.posB < item.posB and abs(int(item.svlen) - int(w0.svlen)) < 20:
                             w0.posB = item.posB

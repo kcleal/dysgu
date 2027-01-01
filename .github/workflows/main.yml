@@ -68,7 +68,7 @@ jobs:
 
           CIBW_TEST_COMMAND: >
             dysgu test --verbose &&
-            python -m unittest dysgu.tests.test_api -v
+            python -m unittest dysgu.tests.test_api dysgu.tests.test_vcf_alleles -v
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1456,6 +1456,28 @@ cdef infer_unmapped_insertion_break_point(int main_A_break, int cipos95A, int pr
     return main_A_break, cipos95A, preciseA, main_B_break, cipos95B, preciseB, svlen
 
 
+cdef int split_read_sv_len(AlignmentItem i, svtype):
+    # Size of a DEL or DUP from one split read. Bases that match at both ends of the event are aligned twice, once in
+    # each part of the read, so the distance between the two alignments is off by that overlap. Returns -1 if unknown
+    cdef AlignedSegment a = i.read_a
+    cdef AlignedSegment b = i.read_b
+    if a is None or b is None or a.rname != b.rname or (a.flag & 80) != (b.flag & 80) or a.qname != b.qname:
+        return -1  # must be the same read and strand
+    cdef AlignedSegment left = a if a.pos <= b.pos else b
+    cdef AlignedSegment right = b if a.pos <= b.pos else a
+    if svtype == "DUP":  # the read leaves at the end of the duplication and enters again at the start
+        left, right = right, left
+    cdef int left_start = 0, left_end = 0, right_start = 0, right_end = 0
+    clip_sizes_hard(left, &left_start, &left_end)
+    clip_sizes_hard(right, &right_start, &right_end)
+    if left_end == 0 or right_start == 0:
+        return -1
+    cdef int overlap = max(0, left.infer_read_length() - left_end - right_start)
+    if svtype == "DUP":
+        return left.reference_end - right.pos - overlap
+    return right.pos - left.reference_end + overlap
+
+
 cdef void make_call(informative, breakA_precise, breakB_precise, svtype, jointype,
                     int insert_size, int insert_stdev, EventResult_t er):
     # echo("MAKE_CALL")
@@ -1552,6 +1574,17 @@ cdef void make_call(informative, breakA_precise, breakB_precise, svtype, jointyp
                         svlen = main_svlen
         else:
             svlen = abs(main_B_break - main_A_break)
+
+        if (svtype == "DEL" or svtype == "DUP") and preciseA and preciseB:
+            split_lens = []
+            for i in informative:
+                split_len = split_read_sv_len(i, svtype)
+                if split_len > 0:
+                    split_lens.append(split_len)
+            if split_lens:
+                split_len = value_closest_to_m(split_lens)
+                if abs(split_len - svlen) <= 50:
+                    svlen = split_len
     else:
         svlen = -1
     if svlen == 0:

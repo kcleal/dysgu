@@ -464,6 +464,8 @@ def to_vcf(df, args, names, outfile, show_names=True,  contig_names="", header=N
 
     if show_names:
         logging.info("Samples: {}".format(str(list(names))))
+    if len(df) == 0:
+        return 0
     dysgu_version = version("dysgu")
     seen_idx = set([])
     cnames = ['raw_reads_10kb', 'NMpri', 'NMsupp', 'MAPQpri', 'MAPQsupp', "NMbase", "n_gaps"]
