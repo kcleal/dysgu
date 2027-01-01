@@ -144,7 +144,6 @@ def pipe1(args, infile, kind, regions, ibam, ref_genome, sample_name, bam_iter=N
     if os.path.exists(os.path.join(tdir, "n_aligned_bases.txt")):
         with open(os.path.join(tdir, "n_aligned_bases.txt"), "r") as f:
             n_aligned_bases_file = int(f.readline().strip())
-        assert n_aligned_bases_file > 0
         find_n_aligned_bases = False
     else:
         find_n_aligned_bases = True
@@ -201,6 +200,10 @@ def pipe1(args, infile, kind, regions, ibam, ref_genome, sample_name, bam_iter=N
                 args["merge_dist"] = 2000
         elif args["mode"] == "nanopore-r9" or args["mode"] == "nanopore-r10":
             max_dist, max_clust_dist = 100, 500000
+            if args["merge_dist"] is None:
+                args["merge_dist"] = 2000
+        else:  # --mode pe --paired False, single-end short reads
+            max_dist, max_clust_dist = 35, 500000
             if args["merge_dist"] is None:
                 args["merge_dist"] = 2000
 
@@ -286,7 +289,8 @@ def pipe1(args, infile, kind, regions, ibam, ref_genome, sample_name, bam_iter=N
             bases = n_aligned_bases
         else:
             bases = n_aligned_bases_file
-        assert bases > 0
+        if bases <= 0:
+            return [], None
         cov_estimate = bases / genome_length
         min_support = round(1.5 + 0.05 * cov_estimate)
         args["min_support"] = min_support
@@ -576,18 +580,29 @@ def pipe1(args, infile, kind, regions, ibam, ref_genome, sample_name, bam_iter=N
 
     preliminaries = post_call.get_gt_metric2(preliminaries, args["mode"], True)
 
-    preliminaries = post_call.get_ref_base(preliminaries, ref_genome, args["symbolic_sv_size"])
-
     preliminaries = extra_metrics.sample_level_density(preliminaries, regions)
     preliminaries = coverage_analyser.normalize_coverage_values(preliminaries)
 
     n_in_grp = Counter([d.grp_id for d in preliminaries])
     for d in preliminaries:
         d.n_in_grp = n_in_grp[d.grp_id]
+
+    # Done last: this changes positions from internal break points to VCF coordinates
+    preliminaries = post_call.get_ref_base(preliminaries, ref_genome, args["symbolic_sv_size"])
     if len(preliminaries) == 0:
         return [], None
     bad_clip_counter.tidy()
     return preliminaries, sites_adder
+
+
+def write_empty_output(outfile, args, sample_name, contig_header_lines):
+    # A header only, for when there are no SVs to report
+    if args["out_format"] == "csv":
+        cols = io_funcs.col_names(not args["metrics"])
+        fmt = cols.pop()
+        outfile.write(",".join(cols + fmt) + "\n")
+    else:
+        outfile.write(f"{io_funcs.get_header(contig_header_lines)}\t{sample_name}\n")
 
 
 def cluster_reads(args):
@@ -674,7 +689,7 @@ def cluster_reads(args):
     events, site_adder = pipe1(args, infile, kind, regions, ibam, ref_genome, sample_name)
     if not events:
         logging.critical("No events found")
-        outfile.write(io_funcs.get_header(contig_header_lines) + "\n")
+        write_empty_output(outfile, args, sample_name, contig_header_lines)
         if close_outfile:
             outfile.close()
         return
@@ -686,7 +701,8 @@ def cluster_reads(args):
                                         default_prob=args["sites_prob"])
         df["site_id"] = ["." if not s else s.id for s in df["site_info"]]
         if args["all_sites"] == "True":
-            df = sites_utils.append_uncalled(df, site_adder, infile, parse_probs=args["parse_probs"] == "True")
+            df = sites_utils.append_uncalled(df, site_adder, infile, parse_probs=args["parse_probs"] == "True",
+                                             ref_genome=ref_genome)
 
     if len(df) > 0:
 
@@ -707,7 +723,7 @@ def cluster_reads(args):
             io_funcs.to_vcf(df, args, {sample_name}, outfile, show_names=False, contig_names=contig_header_lines,
                             sort_output=False)
     else:
-        outfile.write(io_funcs.get_header(contig_header_lines) + "\n")
+        write_empty_output(outfile, args, sample_name, contig_header_lines)
 
     if close_outfile:
         outfile.close()

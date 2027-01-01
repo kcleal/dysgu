@@ -158,7 +158,7 @@ def vcf_reader(pth, infile, parse_probs, sample_name, ignore_sample, default_pro
     return {k: deque(sorted(v, key=lambda x: x[1])) for k, v in recs.items()}
 
 
-def append_uncalled(df, site_adder, infile, parse_probs):
+def append_uncalled(df, site_adder, infile, parse_probs, ref_genome):
     if site_adder is None:
         raise ValueError("Sites was None type")
     # add 0/0 genotype to uncalled variants in --sites
@@ -171,7 +171,9 @@ def append_uncalled(df, site_adder, infile, parse_probs):
                 r["chrA"] = infile.get_reference_name(k.chrom)
                 r["posA"] = k.start
                 r["chrB"] = infile.get_reference_name(k.chrom2)
-                r["posB"] = k.end
+                r["posB"] = k.end if k.svtype == "TRA" else k.end - 1  # k.end is end exclusive
+                if r["chrA"] in ref_genome.references:
+                    r["ref_seq"] = ref_genome.fetch(r["chrA"], k.start, k.start + 1).upper() or "."
                 r["svtype"] = k.svtype
                 r["site_id"] = k.id
                 r["svlen"] = k.svlen

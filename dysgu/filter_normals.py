@@ -1042,6 +1042,7 @@ def run_filtering(args):
     for b in bams.values():
         b.close()
     bams = load_bams(args, pths, sample_name, warn=False)
+    infile = list(bams.values())[0] if bams else None  # the first handle was closed above
     pad = args["interval_size"]
     keep_all = args["keep_all"]
     min_prob = args['min_prob']

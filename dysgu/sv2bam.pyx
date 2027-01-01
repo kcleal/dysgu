@@ -235,7 +235,6 @@ def process(args):
         quit()
     elif count == 0:
         logging.critical("No reads found")
-        quit()
     logging.info("dysgu fetch {} written to {}, n={}, time={} h:m:s".format(args["bam"], out_name,
                                                             count,
                                                             str(datetime.timedelta(seconds=int(time.time() - t0)))))

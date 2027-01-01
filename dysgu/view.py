@@ -533,7 +533,10 @@ def vcf_to_df(path):
         path_h = sys.stdin
     else:
         path_h = path
-    df = pd.read_csv(path_h, index_col=None, comment="#", sep="\t", header=None, dtype=str)
+    try:
+        df = pd.read_csv(path_h, index_col=None, comment="#", sep="\t", header=None, dtype=str)
+    except pd.errors.EmptyDataError:  # a header but no SVs
+        return pd.DataFrame(), header, 0, "\n" + contig_names.strip() if contig_names else contig_names
     if len(df.columns) > 10:
         msg = f"Can only merge files with one sample in. N samples = {len(df.columns) - 9}"
         raise ValueError(msg)
@@ -867,6 +870,7 @@ def sort_into_single_file(out_f, vcf_header, file_paths_to_combine, sample_list)
         file_iterators.append(f)
         file_samples.append(samples)
     if not file_iterators:
+        outf.close()
         return 0
 
     var_q = []
@@ -1007,7 +1011,7 @@ def shard_data(args, input_files, Global, show_progress):
 
     # Make a header with all the samples in
     vcf_header = None
-    for result_file in merged_outputs:
+    for result_file in merged_outputs or input_files[:1]:  # no merged outputs when the inputs have no SVs
         vcf_header = pysam.VariantFile(result_file, 'r').header
         tmp = list(filter(None, str(vcf_header).split("\n")))
         new_header = pysam.VariantHeader()
